@@ -6,4 +6,4 @@ BROKER_IP = "mqtt.clearsky.idv.tw"
 BROKER_PORT = 1883
 BROKER_USER = "aita"
 BROKER_PASSWORD = "AITAb109"
-TOPIC = f"{D1546720}/aita/esp32/dht11".encode()
+TOPIC = f"{STUDENT_ID}/aita/esp32/dht11".encode()
