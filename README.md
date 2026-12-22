@@ -86,4 +86,4 @@ ESP32 讀取 DHT11 → 本地判斷並控制蜂鳴器 → 透過 MQTT 上傳；�
 
 ## 參考資料與 AI 使用聲明
 - MicroPython、Eclipse Paho、Node-RED、node-red-dashboard 官方文件
-- 使用 Claude（AI）產生程式、flow、圖表與文件初稿。我自己做的部分：實際接線、設定 Wi-Fi 與 Broker、修正腳位與檔名錯誤、在 Node-RED 建立 function 節點與 Dashboard、用 Git 提交，並能解釋每個函式。
+- 使用 Claude（AI）圖表與文件初稿、修改程式。我自己做的部分：實際接線、設定 Wi-Fi 與 Broker、修正腳位與檔名錯誤、在 Node-RED 建立 function 節點與 Dashboard、用 Git 提交，並能解釋每個函式。
