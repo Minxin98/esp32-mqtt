@@ -1,5 +1,5 @@
 # 宿舍樂器濕度守護器
-濕度過高或過低時，用燈號、蜂鳴器和 Dashboard 提醒，保護木質樂器。
+濕度過高或過低時，用蜂鳴器和 Dashboard 提醒，保護木質樂器。
 
 ## 使用者故事
 身為住宿的吉他手，我希望房間濕度持續過高或過低時收到通知，因為琴身可能變形、開裂，琴弦容易生鏽。
@@ -15,14 +15,11 @@
 |---|---|---|---|---|
 | DHT11 | VCC / DATA / GND | 3V3 / GPIO4 / GND | 3.3V | 三腳模組已含上拉電阻；四腳裸元件需外加 10kΩ |
 | 無源蜂鳴器 MH-FMD | VCC / I/O / GND | 3V3 / GPIO25 / GND | 3.3V | 被動式，用 PWM 發聲 |
-| 紅 LED | 正極經 220Ω | GPIO26 | 3.3V | 太潮 |
-| 黃 LED | 正極經 220Ω | GPIO27 | 3.3V | 太乾 |
-| 綠 LED | 正極經 220Ω | GPIO33 | 3.3V | 安全 |
 
-LED 負極接 GND。另需麵包板、杜邦線、USB 線、行動電源。
+蜂鳴器與 DHT11 的 GND 共接 ESP32 GND。另需麵包板、杜邦線、USB 線、行動電源。
 
 ## 系統架構
-ESP32 讀取 DHT11 → 本地判斷並控制 LED／蜂鳴器 → 透過 MQTT 上傳；電腦端 Python 訂閱資料、存 CSV、統計並回送設定；Node-RED Dashboard 顯示圖表與儀表。
+ESP32 讀取 DHT11 → 本地判斷並控制蜂鳴器 → 透過 MQTT 上傳；電腦端 Python 訂閱資料、存 CSV、統計並回送設定；Node-RED Dashboard 顯示圖表與儀表。
 
 ![系統架構](docs/architecture.png)
 
