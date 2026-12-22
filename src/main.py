@@ -34,10 +34,10 @@ RETRY_MS = 5000     # 斷線後每 5 秒重連一次
 # 腳位（依實際接線修改）
 DHT_PIN = 4
 BUZZER_PIN = 25
-TONES = {"wet": 1000, "dry": 600}  # 太潮高音、太乾低音（Hz）
+TONES = {"wet": 1000, "dry": 1000}  # 太潮高音、太乾低音（Hz）
 
 # 濕度門檻與靜音；電腦端或 Dashboard 可透過 /cmd 修改
-settings = {"low": 30.0, "high": 70.0, "mute": False}
+settings = {"low": 30.0, "high": 60.0, "mute": False}
 status = {"state": "safe"}  # 目前狀態：safe／wet／dry／error
 history = []                # 最近的讀數，供「連續 3 筆」判斷使用
 
