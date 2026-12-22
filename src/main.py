@@ -37,7 +37,7 @@ BUZZER_PIN = 25
 TONES = {"wet": 1000, "dry": 600}  # 太潮高音、太乾低音（Hz）
 
 # 濕度門檻與靜音；電腦端或 Dashboard 可透過 /cmd 修改
-settings = {"low": 30.0, "high": 50.0, "mute": False}
+settings = {"low": 30.0, "high": 70.0, "mute": False}
 status = {"state": "safe"}  # 目前狀態：safe／wet／dry／error
 history = []                # 最近的讀數，供「連續 3 筆」判斷使用
 

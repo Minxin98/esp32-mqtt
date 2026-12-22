@@ -18,6 +18,36 @@
 
 蜂鳴器與 DHT11 的 GND 共接 ESP32 GND。另需麵包板、杜邦線、USB 線、行動電源。
 
+## 專案結構與程式架構
+```
+115-1_FinalProject_D1546720_姓名/
+├── README.md
+├── slides/                 簡報（final_project.pdf、final_project.pptx）
+├── video/demo.mp4          介紹影片
+├── esp32/                  板子端（MicroPython）
+│   ├── main.py             感測、本地判斷、蜂鳴器、MQTT
+│   └── wifi_config.example.py
+├── src/                    電腦端（Python）
+│   ├── main.py             命令列介面、訂閱資料、存檔、回送門檻
+│   ├── monitor.py          判斷邏輯 classify、confirm（板子與電腦共用）
+│   ├── network.py          connect_with_retry（遞迴重試）
+│   ├── storage.py          save_reading、daily_stats（CSV）
+│   ├── pyproject.toml、uv.lock
+│   └── tests/test_logic.py 單元測試
+├── node-red/flow.json      Dashboard
+└── docs/                   爆炸圖、架構圖、Topic 表
+```
+
+| 模組 | 主要函式 | 工作 |
+|---|---|---|
+| `esp32/main.py` | `read_sensor`、`decide`、`apply_command` | 讀感測器（失敗回傳 None）、判斷狀態、控制蜂鳴器 |
+| `src/monitor.py` | `classify`、`confirm` | 50%／30% 門檻、緩衝區、連續 3 筆才改變狀態 |
+| `src/network.py` | `connect_with_retry` | **遞迴**重試連線，等待 1、2、4、8 秒，第 5 次失敗停止 |
+| `src/storage.py` | `save_reading`、`daily_stats` | CSV 讀寫（含 try/except）與每日統計 |
+| `src/main.py` | `ask_number`、`handle_reading`、`handle_control` | 輸入（`input`）、存檔、回送門檻設定 |
+
+資料流：板子每 5 秒讀感測器 → `confirm` 判斷狀態 → 蜂鳴器告警 → MQTT 上傳 → 電腦端 `handle_reading` 存 CSV 並統計、Node-RED 顯示 Dashboard。
+
 ## 系統架構
 ESP32 讀取 DHT11 → 本地判斷並控制蜂鳴器 → 透過 MQTT 上傳；電腦端 Python 訂閱資料、存 CSV、統計並回送設定；Node-RED Dashboard 顯示圖表與儀表。
 
