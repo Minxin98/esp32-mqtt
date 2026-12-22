@@ -1,9 +1,0 @@
-WIFI_SSID = "MINXIN"
-WIFI_PASSWORD = "20070908"
-STUDENT_ID = "D1546720"
-
-BROKER_IP = "mqtt.clearsky.idv.tw"
-BROKER_PORT = 1883
-BROKER_USER = "aita"
-BROKER_PASSWORD = "AITAb109"
-TOPIC = f"{STUDENT_ID}/aita/esp32/dht11".encode()

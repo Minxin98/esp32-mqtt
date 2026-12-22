@@ -1,186 +1,143 @@
-"""ESP32 端：量測濕度、本地判斷太潮／太乾、控制燈號與蜂鳴器，並上傳 MQTT。
-
-判斷邏輯在 monitor.py（與電腦端共用，請一併上傳到板子）。
-即使 Wi-Fi 或 Broker 斷線，板子仍會持續量測並告警。
-"""
-import time
+"""電腦端主程式：接收 ESP32 的讀數與狀態、存檔、統計，並把門檻設定送給 ESP32。"""
+import getpass
 import json
-import dht
-import network
-from machine import Pin, PWM
-from umqtt.simple import MQTTClient, MQTTException
-from monitor import confirm
-import wifi_config as cfg
+import os
+from datetime import datetime
+
+import paho.mqtt.client as mqtt
+
+from network import connect_with_retry
+from storage import daily_stats, save_reading
+
+VALID_STATES = ("safe", "wet", "dry", "error")
 
 
-def get_config(names, default=None):
-    """依序找設定檔裡第一個存在的名稱，都沒有就用預設值（相容不同的欄位命名）。"""
-    for name in names:
-        if hasattr(cfg, name):
-            return getattr(cfg, name)
-    return default
+def ask_number(prompt, default, minimum, maximum):
+    """詢問數值直到合法；直接按 Enter 使用預設值。"""
+    while True:
+        text = input(f"{prompt}（{minimum}-{maximum}，預設 {default}）：").strip()
+        if not text:
+            return default
+        try:
+            value = float(text)
+        except ValueError:
+            print("請輸入數字")
+            continue
+        if minimum <= value <= maximum:
+            return value
+        print("超出範圍")
 
 
-STUDENT_ID = cfg.STUDENT_ID
-BROKER_HOST = get_config(("BROKER_HOST", "BROKER_IP"), "mqtt.clearsky.idv.tw")
-BROKER_PORT = get_config(("BROKER_PORT",), 1883)
-MQTT_USER = get_config(("MQTT_USER", "BROKER_USER"))
-MQTT_PASSWORD = get_config(("MQTT_PASSWORD", "BROKER_PASSWORD"))
-
-BASE = STUDENT_ID + "/aita/esp32"
-TOPIC_DATA = BASE + "/dht11"  # 每 5 秒上傳溫濕度（QoS 0：漏一筆下一筆就補上）
-PUBLISH_MS = 5000   # 每 5 秒量測一次並上傳
-RETRY_MS = 5000     # 斷線後每 5 秒重連一次
-# 腳位（依實際接線修改）
-DHT_PIN = 4
-BUZZER_PIN = 25
-TONES = {"wet": 1000, "dry": 600}  # 太潮高音、太乾低音（Hz）
-
-# 濕度門檻與靜音；電腦端或 Dashboard 可透過 /cmd 修改
-settings = {"low": 30.0, "high": 50.0, "mute": False}
-status = {"state": "safe"}  # 目前狀態：safe／wet／dry／error
-history = []                # 最近的讀數，供「連續 3 筆」判斷使用
-
-sensor = dht.DHT11(Pin(DHT_PIN))
-time.sleep(2)  # DHT11 剛通電需要暖機，避免第一次讀取逾時
-buzzer = PWM(Pin(BUZZER_PIN))  # 被動蜂鳴器要用 PWM 才會發聲
-buzzer.duty(0)
-
-
-def apply_command(state, mute):
-    """太潮或太乾且未靜音時讓蜂鳴器響。回傳是否鳴叫。"""
-    alarm = state in ("wet", "dry") and not mute
-    if alarm:
-        buzzer.freq(TONES[state])
-        buzzer.duty(512)  # 50% 占空比
-    else:
-        buzzer.duty(0)  # 靜音
-    return alarm
-
-
-def on_message(topic, message):
-    """收到電腦端設定（上下限、靜音）。格式錯誤時忽略，不讓程式當掉。"""
+def parse_reading(payload):
+    """解析 ESP32 資料；格式或型別錯誤回傳 None。"""
     try:
-        data = json.loads(message)
-        low = float(data.get("low", settings["low"]))
-        high = float(data.get("high", settings["high"]))
-        if not 0 <= low < high <= 100:
-            raise ValueError("上下限不合理")
-        settings["low"], settings["high"] = low, high
-        settings["mute"] = bool(data.get("mute", settings["mute"]))
-        apply_command(status["state"], settings["mute"])  # 靜音立即生效
-        print("設定更新:", settings)
-    except (ValueError, TypeError, AttributeError) as error:
-        print("指令格式錯誤:", error)
-
-
-def read_sensor():
-    """讀取溫濕度，失敗時兩個值都是 None。"""
-    try:
-        sensor.measure()
-        return {"t": sensor.temperature(), "h": sensor.humidity()}
-    except OSError as error:
-        print("讀取失敗:", error)
-        return {"t": None, "h": None}
-
-
-def decide(reading):
-    """依最新讀數判斷狀態：讀不到回傳 error，否則連續 3 筆相同才改變。"""
-    if reading["h"] is None:
-        return "error"
-    history.append(reading)
-    if len(history) > 10:
-        history.pop(0)
-    return confirm(history, settings["low"], settings["high"], status["state"])
-
-
-def connect_wifi(timeout_s=10):
-    """連上 Wi-Fi，回傳是否成功。"""
-    wlan = network.WLAN(network.STA_IF)
-    wlan.active(True)
-    if not wlan.isconnected():
-        wlan.connect(cfg.WIFI_SSID, cfg.WIFI_PASSWORD)
-        for _ in range(timeout_s):
-            if wlan.isconnected():
-                break
-            time.sleep(1)
-    return wlan.isconnected()
-
-
-def connect_mqtt():
-    """設定遺囑訊息、連上 Broker、訂閱設定指令。"""
-    client = MQTTClient(
-        client_id=STUDENT_ID,
-        server=BROKER_HOST,
-        port=BROKER_PORT,
-        user=MQTT_USER,
-        password=MQTT_PASSWORD,
-        keepalive=60,
-    )
-    client.set_last_will(BASE + "/status", "offline", retain=True, qos=1)
-    client.set_callback(on_message)
-    client.connect()
-    # 訂閱與狀態通知失敗（例如 Broker 限制 Topic）不能影響資料上傳
-    try:
-        client.subscribe(BASE + "/cmd", qos=1)
-        client.publish(BASE + "/status", "online", retain=True, qos=1)
-    except (OSError, MQTTException) as error:
-        print("無法訂閱設定或發布狀態，仍會上傳資料:", error)
-    return client
-
-
-def try_connect():
-    """嘗試連線，成功回傳 client，失敗回傳 None（不影響本地告警）。"""
-    try:
-        if not connect_wifi():
-            raise OSError("Wi-Fi 未連線")
-        client = connect_mqtt()
-        print("已連上 Broker")
-        return client
-    except (OSError, MQTTException) as error:
-        print("連線失敗，稍後重試:", error)
+        data = json.loads(payload)
+        temperature, humidity, state = data["temp"], data["hum"], data["state"]
+        for value in (temperature, humidity):
+            if value is not None and not isinstance(value, (int, float)):
+                return None
+        if state not in VALID_STATES:
+            return None
+        return {"t": temperature, "h": humidity, "state": state}
+    except (ValueError, KeyError, TypeError):
         return None
 
 
-def drop(client):
-    """關閉舊連線，回傳 None 表示需要重連。"""
+def publish_settings(client, app):
+    """把上下限與靜音設定送給 ESP32（retain，ESP32 重連後會自動取得）。"""
+    settings = {"low": app["low"], "high": app["high"], "mute": app["mute"]}
+    client.publish(app["base"] + "/cmd", json.dumps(settings), qos=1, retain=True)
+
+
+def publish_state(client, app):
+    """把目前狀態與門檻送給 Dashboard 顯示。"""
+    info = {"state": app["state"], "mute": app["mute"], "low": app["low"], "high": app["high"]}
+    client.publish(app["base"] + "/state", json.dumps(info), qos=1, retain=True)
+
+
+def handle_reading(client, app, payload):
+    """處理一筆 ESP32 上傳的資料：存檔、統計、更新 Dashboard。"""
+    reading = parse_reading(payload)
+    if reading is None:
+        print("忽略格式錯誤的資料")
+        return
+    app["state"] = reading["state"]
+    if reading["h"] is None:
+        print("讀取失敗")
+    else:
+        print(f"[{app['student_id']}] 溫度 {reading['t']:.1f}°C  濕度 {reading['h']:.1f}%  狀態 {app['state']}")
+    now = datetime.now().isoformat(sep=" ", timespec="seconds")
+    save_reading({"time": now, **reading})
+    stats = daily_stats()
+    if stats:
+        print(f"今日濕度 最低 {stats['min']:.1f} 最高 {stats['max']:.1f} 平均 {stats['avg']:.1f}")
+    publish_state(client, app)
+
+
+def handle_control(client, app, payload):
+    """處理 Dashboard 指令：靜音、調整上下限，並轉送給 ESP32。"""
     try:
+        data = json.loads(payload)
+        low = float(data.get("low", app["low"]))
+        high = float(data.get("high", app["high"]))
+        if not 0 <= low < high <= 100:
+            print("上下限不合理，忽略")
+            return
+        app["low"], app["high"] = low, high
+        app["mute"] = bool(data.get("mute", app["mute"]))
+    except (ValueError, TypeError, AttributeError):
+        print("忽略格式錯誤的控制指令")
+        return
+    publish_settings(client, app)
+    publish_state(client, app)
+
+
+def on_connect(client, app, flags, reason_code, properties):
+    """連上（含重連）後重新訂閱，並把設定送給 ESP32。"""
+    print("Broker 連線結果：", reason_code)
+    if reason_code.is_failure:
+        print("連線被拒絕，請檢查帳號密碼")
         client.disconnect()
-    except (OSError, MQTTException):
-        pass
-    return None
+        return
+    client.subscribe([(app["base"] + "/dht11", 1), (app["base"] + "/ctrl", 1)])
+    publish_settings(client, app)
+    publish_state(client, app)
+
+
+def on_message(client, app, message):
+    """依 Topic 分派訊息。"""
+    if message.topic.endswith("/dht11"):
+        handle_reading(client, app, message.payload)
+    else:
+        handle_control(client, app, message.payload)
 
 
 def main():
-    """主迴圈：本地量測與告警不依賴網路；網路斷線時自動重連。"""
-    client = None
-    last_read = time.ticks_ms() - PUBLISH_MS
-    last_try = time.ticks_ms() - RETRY_MS
-    while True:
-        now = time.ticks_ms()
-        if client is None and time.ticks_diff(now, last_try) >= RETRY_MS:
-            last_try = now
-            client = try_connect()
-        if time.ticks_diff(now, last_read) >= PUBLISH_MS:
-            last_read = now
-            reading = read_sensor()
-            status["state"] = decide(reading)
-            apply_command(status["state"], settings["mute"])
-            payload = {"sid": STUDENT_ID, "temp": reading["t"], "hum": reading["h"], "state": status["state"]}
-            print(payload)
-            if client is not None:
-                try:
-                    client.publish(TOPIC_DATA, json.dumps(payload))
-                except (OSError, MQTTException) as error:
-                    print("發布失敗:", error)
-                    client = drop(client)
-        if client is not None:
-            try:
-                client.check_msg()
-            except (OSError, MQTTException) as error:
-                print("接收失敗:", error)
-                client = drop(client)
-        time.sleep_ms(100)
+    """CLI 設定後開始監控。"""
+    student_id = input("學號：").strip() or "D1546720"
+    host = input("Broker 位址（預設 mqtt.clearsky.idv.tw）：").strip() or "mqtt.clearsky.idv.tw"
+    # 帳密不寫進程式：可用環境變數 MQTT_USER／MQTT_PASS，或在這裡輸入
+    user = input("Broker 帳號（無需帳號請直接按 Enter）：").strip() or os.environ.get("MQTT_USER", "")
+    password = ""
+    if user:
+        password = os.environ.get("MQTT_PASS") or getpass.getpass("Broker 密碼（輸入時不會顯示）：")
+    low = ask_number("濕度下限 %", 30, 0, 90)
+    high = ask_number("濕度上限 %", 50, low + 8, 100)
+    app = {"base": f"{student_id}/aita/esp32", "low": low, "high": high,
+           "mute": False, "state": "safe", "student_id": student_id}
+    client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, userdata=app)
+    if user:
+        client.username_pw_set(user, password)
+    client.on_connect = on_connect
+    client.on_message = on_message
+    if not connect_with_retry(client, host):
+        print("無法連上 Broker，請確認網路與位址")
+        return
+    try:
+        client.loop_forever()
+    except KeyboardInterrupt:
+        client.disconnect()
+        print("已結束")
 
 
 if __name__ == "__main__":

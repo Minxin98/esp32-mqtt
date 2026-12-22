@@ -2,7 +2,7 @@
 濕度過高或過低時，用蜂鳴器和 Dashboard 提醒，保護木質樂器。
 
 ## 使用者故事
-身為住宿的吉他手，我希望房間濕度持續過高或過低時收到通知，因為琴身可能變形、開裂，琴弦容易生鏽。
+身為住宿的大提琴手，我希望房間濕度持續過高或過低時收到通知，因為我的大提琴和琴弓放在宿舍，琴身可能變形、開裂，琴弦也容易生鏽。
 
 ## 判斷規則（在 ESP32 本地執行；連續 3 筆、約 15 秒才改變狀態）
 - 太潮：高於 50%，降到 45% 以下解除
@@ -28,7 +28,15 @@ ESP32 讀取 DHT11 → 本地判斷並控制蜂鳴器 → 透過 MQTT 上傳；�
 ![爆炸圖](docs/exploded_view.png)
 
 ## MQTT Topic（Topic 表）
-見 [docs/topics.md](docs/topics.md)
+前綴為 `D1546720/aita/esp32`，完整說明（QoS、Retain 理由、斷線處理）見 [docs/topics.md](docs/topics.md)。
+
+| Topic | 方向 | Payload 範例 | QoS | Retain | 說明 |
+|---|---|---|:-:|:-:|---|
+| `/dht11` | ESP32 → Python、Node-RED | `{"sid":"D1546720","temp":26,"hum":47,"state":"safe"}` | 0 | 否 | 每 5 秒上報 |
+| `/cmd` | Python → ESP32 | `{"low":30,"high":50,"mute":false}` | 1 | 是 | 門檻與靜音 |
+| `/state` | Python → Dashboard | `{"state":"wet",...}` | 1 | 是 | 顯示狀態 |
+| `/ctrl` | Dashboard → Python | `{"mute":true}` | 1 | 否 | 控制指令 |
+| `/status` | ESP32（LWT）→ Dashboard | `online` / `offline` | 1 | 是 | 離線偵測 |
 
 ## 安裝與執行
 1. **Broker：** 使用課程提供的 `mqtt.clearsky.idv.tw:1883`（需帳號密碼，向課程取得）。帳密只放在自己的設定檔，不要上傳 GitHub。
@@ -47,5 +55,5 @@ ESP32 讀取 DHT11 → 本地判斷並控制蜂鳴器 → 透過 MQTT 上傳；�
 - 未來：手機推播、多房間監測、改用 DHT22 / SHT31。
 
 ## 參考資料與 AI 使用聲明
-- MicroPython、Eclipse Paho、Node-RED、FlowFuse Dashboard 官方文件
-- 使用 Claude（AI）產生程式、flow、圖表與文件初稿。我自己修改與驗證的部分：（請填寫實際內容，例如：自行接線、修正腳位與檔名錯誤、實測 T1–T6、調整門檻）
+- MicroPython、Eclipse Paho、Node-RED、node-red-dashboard 官方文件
+- 使用 Claude（AI）產生程式、flow、圖表與文件初稿。我自己做的部分：實際接線、設定 Wi-Fi 與 Broker、修正腳位與檔名錯誤、在 Node-RED 建立 function 節點與 Dashboard、用 Git 提交，並能解釋每個函式。
