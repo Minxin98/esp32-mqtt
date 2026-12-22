@@ -2,7 +2,7 @@
 濕度過高或過低時，用蜂鳴器和 Dashboard 提醒，保護木質樂器。
 
 ## 使用者故事
-身為本身有在學樂器又住在宿舍，我希望房間濕度持續過高或過低時收到通知，因為琴身可能變形、開裂，琴弦容易生鏽。
+身為住宿的吉他手，我希望房間濕度持續過高或過低時收到通知，因為琴身可能變形、開裂，琴弦容易生鏽。
 
 ## 判斷規則（在 ESP32 本地執行；連續 3 筆、約 15 秒才改變狀態）
 - 太潮：高於 50%，降到 45% 以下解除
@@ -34,7 +34,7 @@ ESP32 讀取 DHT11 → 本地判斷並控制蜂鳴器 → 透過 MQTT 上傳；�
 1. **Broker：** 使用課程提供的 `mqtt.clearsky.idv.tw:1883`（需帳號密碼，向課程取得）。帳密只放在自己的設定檔，不要上傳 GitHub。
 2. ESP32 刷入 MicroPython。複製 `esp32/wifi_config.example.py` 為 `wifi_config.py`，填入 Wi-Fi 與 Broker 帳密。把 `esp32/main.py`、`wifi_config.py` 和 `src/monitor.py` 三個檔案存到板子（`monitor.py` 是判斷邏輯，電腦端測試與板子共用）。
 3. MQTT 套件：Thonny「工具 → 管理套件」安裝 `micropython-umqtt.simple`。
-4. `uv sync`，再 `uv run src/main.py`（依提示輸入 Broker 帳密；密碼輸入時不會顯示）。測試：`uv run tests/test_logic.py`
+4. `cd src`，執行 `uv sync`，再 `uv run main.py`（依提示輸入 Broker 帳密；密碼輸入時不會顯示）。測試：`uv run tests/test_logic.py`
 5. Node-RED 安裝 `node-red-dashboard`（調色盤管理 → 安裝），匯入 `node-red/flow.json`。雙擊 MQTT 節點的 Broker 設定，到 Security 分頁填入帳號密碼，再 Deploy。
 6. 開啟 http://localhost:1880/ui
 
@@ -47,5 +47,5 @@ ESP32 讀取 DHT11 → 本地判斷並控制蜂鳴器 → 透過 MQTT 上傳；�
 - 未來：手機推播、多房間監測、改用 DHT22 / SHT31。
 
 ## 參考資料與 AI 使用聲明
-- 課堂講義、Node-RED、FlowFuse Dashboard 官方文件
-- 使用 Claude（AI）程式修改、圖表與文件初稿。我自己修改與驗證的部分：（請填寫實際內容，例如：自行接線、修正腳位與檔名錯誤、實測 T1–T6、調整門檻）
+- MicroPython、Eclipse Paho、Node-RED、FlowFuse Dashboard 官方文件
+- 使用 Claude（AI）產生程式、flow、圖表與文件初稿。我自己修改與驗證的部分：（請填寫實際內容，例如：自行接線、修正腳位與檔名錯誤、實測 T1–T6、調整門檻）

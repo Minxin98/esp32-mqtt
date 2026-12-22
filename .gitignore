@@ -1,0 +1,6 @@
+wifi_config.py
+.venv/
+__pycache__/
+data/
+*.mp4
+*.zip
